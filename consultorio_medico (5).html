@@ -1,0 +1,1695 @@
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Consultorio Médico Integral | Medicina General y Atención Primaria</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          },
+          colors: {
+            medical: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              200: '#99f6e4',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a',
+            },
+            clinical: {
+              50: '#f8fafc',
+              100: '#f1f5f9',
+              200: '#e2e8f0',
+              700: '#334155',
+              800: '#1e293b',
+              900: '#0f172a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <script>
+    // Soporte automático si abres el HTML directo con doble clic (sin ejecutar Python)
+    (function() {
+      const origFetch = window.fetch.bind(window);
+      const STORAGE_KEY = 'consultorio_citas_demo_v1';
+      function loadLocal() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) return JSON.parse(raw);
+        } catch (e) {}
+        const today = new Date().toISOString().split('T')[0];
+        const demo = [
+          {
+            id: 'CITA-1024', modality: 'Presencial', serviceId: 'srv-general',
+            serviceName: 'Consulta Médica General', priceFormatted: 'S/ 70.00',
+            date: today, time: '09:15', patientName: 'Carlos Alberto Ruiz (Demo)',
+            patientDni: '41209834', patientPhone: '991 234 567', patientAge: '42',
+            patientAddress: '', reason: 'Chequeo preventivo y control de presión arterial',
+            status: 'Confirmada', createdAt: new Date().toISOString()
+          },
+          {
+            id: 'CITA-1025', modality: 'Teleconsulta', serviceId: 'srv-teleconsulta',
+            serviceName: 'Teleconsulta y Lectura de Exámenes', priceFormatted: 'S/ 50.00',
+            date: today, time: '16:30', patientName: 'Lucía Fernández (Demo)',
+            patientDni: '72349012', patientPhone: '988 765 432', patientAge: '29',
+            patientAddress: '', reason: 'Revisión de perfil lipídico y hemograma',
+            status: 'Confirmada', createdAt: new Date().toISOString()
+          }
+        ];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(demo));
+        return demo;
+      }
+      function saveLocal(list) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      }
+      function jsonResp(obj, status = 200) {
+        return new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+      }
+      window.fetch = async function(url, opts = {}) {
+        if (window.location.protocol !== 'file:') {
+          try { return await origFetch(url, opts); } catch (e) {}
+        }
+        const u = String(url);
+        const method = (opts.method || 'GET').toUpperCase();
+        if (u === '/api/citas' && method === 'GET') {
+          return jsonResp(loadLocal());
+        }
+        if (u.startsWith('/api/horarios') && method === 'GET') {
+          const fecha = decodeURIComponent((u.split('fecha=')[1] || '').split('&')[0]);
+          const ocupadas = loadLocal().filter(c => c.date === fecha && c.status === 'Confirmada').map(c => c.time);
+          return jsonResp({ fecha, ocupadas });
+        }
+        if (u === '/api/citas' && method === 'POST') {
+          const d = JSON.parse(opts.body || '{}');
+          const citas = loadLocal();
+          if (citas.some(c => c.date === d.date && c.time === d.time && c.status === 'Confirmada')) {
+            return jsonResp({ error: 'Ese horario acaba de ser ocupado. Elige otro por favor.' }, 409);
+          }
+          const srv = (typeof SERVICES_DATA !== 'undefined' ? SERVICES_DATA : []).find(s => s.id === d.serviceId) || { name: 'Consulta General', pricePEN: 70 };
+          const cur = (typeof CURRENCY_CONFIG !== 'undefined' ? CURRENCY_CONFIG[d.currency || 'PEN'] : { symbol: 'S/', rate: 1 });
+          const nueva = {
+            id: 'CITA-' + Math.floor(1000 + Math.random() * 9000),
+            modality: d.modality,
+            serviceId: d.serviceId,
+            serviceName: srv.name,
+            priceFormatted: `${cur.symbol} ${(srv.pricePEN * cur.rate).toFixed(2)}`,
+            date: d.date,
+            time: d.time,
+            patientName: d.patientName,
+            patientDni: d.patientDni,
+            patientPhone: d.patientPhone,
+            patientAge: String(d.patientAge),
+            patientAddress: d.modality === 'Domiciliaria' ? (d.patientAddress || '') : '',
+            reason: d.reason,
+            status: 'Confirmada',
+            createdAt: new Date().toISOString()
+          };
+          citas.unshift(nueva);
+          saveLocal(citas);
+          return jsonResp(nueva, 201);
+        }
+        const cancelMatch = u.match(/^\/api\/citas\/([^/]+)\/cancelar$/);
+        if (cancelMatch && method === 'POST') {
+          const id = decodeURIComponent(cancelMatch[1]);
+          const citas = loadLocal();
+          const found = citas.find(c => c.id === id);
+          if (!found) return jsonResp({ error: 'No se encontró la cita indicada.' }, 404);
+          found.status = 'Cancelada';
+          saveLocal(citas);
+          return jsonResp(found);
+        }
+        return origFetch(url, opts);
+      };
+    })();
+  </script>
+
+</head>
+<body class="bg-clinical-50 text-clinical-800 font-sans antialiased selection:bg-medical-200 selection:text-medical-900">
+
+  <!-- Toast / Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Navbar Fija -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-clinical-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between items-center h-20">
+        <!-- Logo -->
+        <a href="#inicio" class="flex items-center gap-3 group">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-medical-600 to-teal-700 flex items-center justify-center text-white shadow-md shadow-medical-600/20 group-hover:scale-105 transition-transform">
+            <i data-lucide="stethoscope" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <span class="font-display font-bold text-lg text-clinical-900 block leading-tight">Consultorio Integral</span>
+            <span class="text-xs font-medium text-medical-700 tracking-wide uppercase">Atención Primaria</span>
+          </div>
+        </a>
+
+        <!-- Desktop Navigation -->
+        <nav class="hidden lg:flex items-center gap-7 text-sm font-medium text-clinical-700">
+          <a href="#inicio" class="hover:text-medical-600 transition-colors">Inicio</a>
+          <a href="#areas" class="hover:text-medical-600 transition-colors">Áreas de Atención</a>
+          <a href="#servicios" class="hover:text-medical-600 transition-colors">Servicios</a>
+          <a href="#equipo" class="hover:text-medical-600 transition-colors">Equipo Médico</a>
+          <a href="#faq" class="hover:text-medical-600 transition-colors">Preguntas Frecuentes</a>
+        </nav>
+
+        <!-- Actions -->
+        <div class="hidden sm:flex items-center gap-3">
+          <button onclick="openAppointmentsModal()" class="relative inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-clinical-200 bg-white hover:bg-clinical-50 text-clinical-800 text-sm font-semibold transition-all">
+            <i data-lucide="calendar-check" class="w-4 h-4 text-medical-600"></i>
+            <span>Mis Citas</span>
+            <span id="nav-badge-count" class="inline-flex items-center justify-center px-2 py-0.5 text-xs font-bold rounded-full bg-medical-100 text-medical-800">0</span>
+          </button>
+          <a href="#agendar" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-medical-600 hover:bg-medical-700 text-white text-sm font-semibold shadow-md shadow-medical-600/20 transition-all">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>Agendar Cita</span>
+          </a>
+        </div>
+
+        <!-- Mobile Menu Button -->
+        <div class="flex items-center gap-2 lg:hidden">
+          <button onclick="openAppointmentsModal()" class="sm:hidden relative p-2.5 rounded-xl border border-clinical-200 bg-white text-clinical-700" aria-label="Mis Citas">
+            <i data-lucide="calendar-check" class="w-5 h-5 text-medical-600"></i>
+            <span id="mobile-badge-count" class="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center text-[11px] font-bold rounded-full bg-medical-600 text-white">0</span>
+          </button>
+          <button id="mobile-menu-btn" onclick="toggleMobileMenu()" class="p-2.5 rounded-xl text-clinical-700 hover:bg-clinical-100 focus:outline-none" aria-label="Abrir menú">
+            <i data-lucide="menu" class="w-6 h-6"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Dropdown Navigation -->
+    <div id="mobile-menu" class="hidden lg:hidden bg-white border-b border-clinical-200 px-4 pt-2 pb-5 space-y-2 shadow-lg">
+      <a href="#inicio" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-base font-medium text-clinical-700 hover:bg-medical-50 hover:text-medical-700">Inicio</a>
+      <a href="#areas" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-base font-medium text-clinical-700 hover:bg-medical-50 hover:text-medical-700">Áreas de Atención</a>
+      <a href="#servicios" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-base font-medium text-clinical-700 hover:bg-medical-50 hover:text-medical-700">Servicios y Tarifas</a>
+      <a href="#equipo" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-base font-medium text-clinical-700 hover:bg-medical-50 hover:text-medical-700">Equipo Médico</a>
+      <a href="#faq" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-base font-medium text-clinical-700 hover:bg-medical-50 hover:text-medical-700">Preguntas Frecuentes</a>
+      <div class="pt-3 flex flex-col gap-2 border-t border-clinical-100">
+        <button onclick="toggleMobileMenu(); openAppointmentsModal();" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-clinical-200 font-semibold text-clinical-800">
+          <i data-lucide="calendar-check" class="w-4 h-4 text-medical-600"></i>
+          Ver Mis Citas Agendadas
+        </button>
+        <a href="#agendar" onclick="toggleMobileMenu()" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-medical-600 text-white font-semibold">
+          <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+          Agendar Cita Ahora
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 1. HERO SECTION -->
+  <section id="inicio" class="relative overflow-hidden bg-gradient-to-b from-medical-50/90 via-white to-clinical-50 pt-10 pb-16 lg:pt-16 lg:pb-24 border-b border-clinical-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+        
+        <!-- Left Content -->
+        <div class="lg:col-span-7 space-y-6">
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-semibold">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            Medicina General y Atención Primaria Integral
+          </div>
+
+          <h1 class="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-clinical-900 tracking-tight leading-[1.15]">
+            Atención médica integral, <span class="text-medical-600">cercana y sin esperas</span>
+          </h1>
+
+          <p class="text-base sm:text-lg text-clinical-700 leading-relaxed max-w-2xl">
+            Evaluación clínica completa, prevención, diagnóstico oportuno y seguimiento personalizado para ti y tu familia. Resolvemos tus consultas de primer contacto con calidez humana y rigor médico.
+          </p>
+
+          <!-- Indicadores Rápidos -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <div class="flex items-center gap-3 p-3 rounded-2xl bg-white border border-clinical-200/80 shadow-sm">
+              <div class="w-10 h-10 rounded-xl bg-medical-50 text-medical-600 flex items-center justify-center shrink-0">
+                <i data-lucide="clock" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <p class="text-xs text-slate-500 font-medium">Disponibilidad</p>
+                <p class="text-sm font-bold text-clinical-900">Atención el mismo día</p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-3 p-3 rounded-2xl bg-white border border-clinical-200/80 shadow-sm">
+              <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <i data-lucide="shield-check" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <p class="text-xs text-slate-500 font-medium">Enfoque clínico</p>
+                <p class="text-sm font-bold text-clinical-900">Chequeos preventivos</p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-3 p-3 rounded-2xl bg-white border border-clinical-200/80 shadow-sm">
+              <div class="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                <i data-lucide="video" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <p class="text-xs text-slate-500 font-medium">Modalidades</p>
+                <p class="text-sm font-bold text-clinical-900">Presencial y Virtual</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- CTA Buttons -->
+          <div class="flex flex-col sm:flex-row gap-3.5 pt-2">
+            <a href="#agendar" class="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-medical-600 hover:bg-medical-700 text-white font-semibold text-base shadow-lg shadow-medical-600/25 transition-all">
+              <i data-lucide="calendar-plus" class="w-5 h-5"></i>
+              <span>Reservar Consulta Ahora</span>
+            </a>
+            <a href="#servicios" class="inline-flex items-center justify-center gap-2 px-6 py-4 rounded-2xl bg-white hover:bg-clinical-100 text-clinical-800 border border-clinical-200 font-semibold text-base transition-all">
+              <span>Ver Servicios y Tarifas</span>
+              <i data-lucide="arrow-down-right" class="w-4 h-4 text-medical-600"></i>
+            </a>
+          </div>
+        </div>
+
+        <!-- Right Visual Card: Horarios y Estado del Consultorio -->
+        <div class="lg:col-span-5">
+          <div class="bg-white rounded-3xl border border-clinical-200 shadow-xl shadow-slate-200/60 overflow-hidden">
+            <!-- Header Card -->
+            <div class="bg-gradient-to-r from-medical-700 to-teal-800 p-6 text-white">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center">
+                    <i data-lucide="heart-pulse" class="w-6 h-6 text-emerald-300"></i>
+                  </div>
+                  <div>
+                    <h2 class="font-display font-bold text-lg">Horarios de Atención</h2>
+                    <p class="text-xs text-medical-100">Atención programada y sin filas</p>
+                  </div>
+                </div>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-300/30 text-emerald-200 text-xs font-semibold">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  Agenda Abierta
+                </span>
+              </div>
+            </div>
+
+            <!-- Body Card -->
+            <div class="p-6 space-y-5">
+              <div class="space-y-3 text-sm">
+                <div class="flex items-center justify-between py-2.5 border-b border-clinical-100">
+                  <span class="font-medium text-clinical-700 flex items-center gap-2">
+                    <i data-lucide="calendar" class="w-4 h-4 text-medical-600"></i>
+                    Lunes a Viernes
+                  </span>
+                  <span class="font-bold text-clinical-900">08:00 a.m. – 07:00 p.m.</span>
+                </div>
+                <div class="flex items-center justify-between py-2.5 border-b border-clinical-100">
+                  <span class="font-medium text-clinical-700 flex items-center gap-2">
+                    <i data-lucide="calendar" class="w-4 h-4 text-medical-600"></i>
+                    Sábados
+                  </span>
+                  <span class="font-bold text-clinical-900">08:30 a.m. – 02:00 p.m.</span>
+                </div>
+                <div class="flex items-center justify-between py-2.5">
+                  <span class="font-medium text-clinical-700 flex items-center gap-2">
+                    <i data-lucide="video" class="w-4 h-4 text-sky-600"></i>
+                    Teleconsulta / Orientación
+                  </span>
+                  <span class="font-bold text-sky-700">Lun – Sáb (Previa cita)</span>
+                </div>
+              </div>
+
+              <!-- Info Box -->
+              <div class="p-4 rounded-2xl bg-medical-50/80 border border-medical-100 flex items-start gap-3">
+                <i data-lucide="info" class="w-5 h-5 text-medical-700 shrink-0 mt-0.5"></i>
+                <div class="text-xs text-clinical-700 leading-relaxed">
+                  <strong class="text-clinical-900 block mb-0.5">Tiempo dedicado por paciente:</strong>
+                  Cada consulta general dura entre <strong>25 y 40 minutos</strong> para realizar una historia clínica detallada y resolver todas tus dudas.
+                </div>
+              </div>
+
+              <!-- Quick Action inside Card -->
+              <div class="pt-1 flex items-center justify-between gap-3">
+                <div class="text-xs text-slate-500">
+                  <span class="block font-semibold text-clinical-800">Av. Salud Integral 420</span>
+                  <span>Consultorio 204 • Segundo Piso</span>
+                </div>
+                <a href="#agendar" class="px-4 py-2.5 rounded-xl bg-clinical-900 hover:bg-clinical-800 text-white text-xs font-semibold transition-colors">
+                  Elegir Horario →
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. ÁREAS Y MODALIDADES DE ATENCIÓN PRIMARIA (Pestañas Interactivas) -->
+  <section id="areas" class="py-16 lg:py-20 bg-white border-b border-clinical-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <span class="text-xs font-bold uppercase tracking-wider text-medical-600">Enfoque Clínico Integral</span>
+        <h2 class="font-display text-2xl sm:text-3xl font-bold text-clinical-900 mt-2">
+          Áreas y Modalidades de Atención Primaria
+        </h2>
+        <p class="text-slate-600 mt-3 text-sm sm:text-base">
+          La medicina general abarca distintos niveles y modalidades de intervención según tu necesidad de salud. Explora cómo abordamos cada área en nuestro consultorio.
+        </p>
+      </div>
+
+      <!-- Interactive Tabs -->
+      <div id="areas-tabs" class="flex flex-wrap justify-center gap-2.5 mb-8" role="tablist">
+        <!-- Generado dinámicamente por JS -->
+      </div>
+
+      <!-- Active Tab Content Card -->
+      <div id="area-detail-card" class="bg-clinical-50 rounded-3xl border border-clinical-200 p-6 sm:p-8 lg:p-10 shadow-sm transition-all">
+        <!-- Generado dinámicamente por JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. CATÁLOGO DE SERVICIOS MÉDICOS CON BUSCADOR Y FILTRO -->
+  <section id="servicios" class="py-16 lg:py-20 bg-clinical-50 border-b border-clinical-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-medical-600">Transparencia y Claridad</span>
+          <h2 class="font-display text-2xl sm:text-3xl font-bold text-clinical-900 mt-1">
+            Servicios de Medicina General y Tarifas
+          </h2>
+          <p class="text-slate-600 mt-2 text-sm sm:text-base max-w-2xl">
+            Selecciona el servicio que necesitas para prellenar automáticamente tu reserva de cita.
+          </p>
+        </div>
+
+        <!-- Selector de Moneda -->
+        <div class="flex items-center gap-2 self-start md:self-end bg-white p-1.5 rounded-xl border border-clinical-200 shadow-sm">
+          <span class="text-xs font-semibold text-slate-500 pl-2">Moneda:</span>
+          <select id="currency-selector" onchange="handleCurrencyChange(this.value)" class="text-xs font-bold text-clinical-900 bg-clinical-100 rounded-lg px-2.5 py-1.5 focus:outline-none cursor-pointer">
+            <option value="PEN">Soles (S/)</option>
+            <option value="USD">Dólares ($)</option>
+            <option value="MXN">Pesos ($ MXN)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Barra de Búsqueda y Filtros -->
+      <div class="bg-white p-4 rounded-2xl border border-clinical-200 shadow-sm mb-8 flex flex-col lg:flex-row gap-4 justify-between items-stretch lg:items-center">
+        <!-- Search Input -->
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <input 
+            type="text" 
+            id="service-search" 
+            oninput="filterServices()" 
+            placeholder="Buscar consulta, chequeo, hipertensión, certificado, domicilio..." 
+            class="w-full pl-11 pr-4 py-2.5 rounded-xl border border-clinical-200 text-sm focus:outline-none focus:ring-2 focus:ring-medical-500 focus:border-medical-500"
+          />
+        </div>
+
+        <!-- Category Pills -->
+        <div class="flex flex-wrap gap-2" id="service-category-filters">
+          <button onclick="setServiceCategory('Todos')" data-cat="Todos" class="cat-btn active px-3.5 py-2 rounded-xl text-xs font-semibold bg-medical-600 text-white transition-all">Todos</button>
+          <button onclick="setServiceCategory('Consulta')" data-cat="Consulta" class="cat-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-clinical-100 text-clinical-700 hover:bg-clinical-200 transition-all">Consulta Clínica</button>
+          <button onclick="setServiceCategory('Preventivo')" data-cat="Preventivo" class="cat-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-clinical-100 text-clinical-700 hover:bg-clinical-200 transition-all">Preventivo</button>
+          <button onclick="setServiceCategory('Crónicos')" data-cat="Crónicos" class="cat-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-clinical-100 text-clinical-700 hover:bg-clinical-200 transition-all">Crónicos</button>
+          <button onclick="setServiceCategory('Especiales')" data-cat="Especiales" class="cat-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-clinical-100 text-clinical-700 hover:bg-clinical-200 transition-all">Domicilio / Virtual</button>
+        </div>
+      </div>
+
+      <!-- Services Grid -->
+      <div id="services-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <!-- Generado dinámicamente por JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. SISTEMA INTERACTIVO DE RESERVA DE CITAS -->
+  <section id="agendar" class="py-16 lg:py-24 bg-white border-b border-clinical-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center max-w-3xl mx-auto mb-12">
+        <span class="text-xs font-bold uppercase tracking-wider text-medical-600">Reserva en Línea 24/7</span>
+        <h2 class="font-display text-2xl sm:text-3xl font-bold text-clinical-900 mt-2">
+          Agenda tu Consulta de Atención Primaria
+        </h2>
+        <p class="text-slate-600 mt-2 text-sm sm:text-base">
+          Completa los datos en menos de un minuto. El sistema valida horarios ocupados en tiempo real y genera tu comprobante al instante.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        
+        <!-- Formulario de Reserva (7 cols) -->
+        <div class="lg:col-span-7 bg-clinical-50 rounded-3xl border border-clinical-200 p-6 sm:p-8 shadow-sm">
+          <form id="booking-form" onsubmit="handleBookingSubmit(event)" class="space-y-6">
+            
+            <!-- Paso 1: Modalidad -->
+            <div>
+              <label class="block text-sm font-bold text-clinical-900 mb-3 flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-medical-600 text-white text-xs flex items-center justify-center">1</span>
+                Modalidad de Atención
+              </label>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label class="cursor-pointer">
+                  <input type="radio" name="modality" value="Presencial" checked onchange="handleModalityChange()" class="peer sr-only" />
+                  <div class="p-3.5 rounded-2xl border-2 border-clinical-200 bg-white peer-checked:border-medical-600 peer-checked:bg-medical-50/70 transition-all text-center">
+                    <i data-lucide="building-2" class="w-5 h-5 mx-auto mb-1.5 text-medical-600"></i>
+                    <span class="block text-sm font-bold text-clinical-900">Presencial</span>
+                    <span class="block text-[11px] text-slate-500">En consultorio</span>
+                  </div>
+                </label>
+
+                <label class="cursor-pointer">
+                  <input type="radio" name="modality" value="Teleconsulta" onchange="handleModalityChange()" class="peer sr-only" />
+                  <div class="p-3.5 rounded-2xl border-2 border-clinical-200 bg-white peer-checked:border-medical-600 peer-checked:bg-medical-50/70 transition-all text-center">
+                    <i data-lucide="video" class="w-5 h-5 mx-auto mb-1.5 text-sky-600"></i>
+                    <span class="block text-sm font-bold text-clinical-900">Teleconsulta</span>
+                    <span class="block text-[11px] text-slate-500">Videollamada</span>
+                  </div>
+                </label>
+
+                <label class="cursor-pointer">
+                  <input type="radio" name="modality" value="Domiciliaria" onchange="handleModalityChange()" class="peer sr-only" />
+                  <div class="p-3.5 rounded-2xl border-2 border-clinical-200 bg-white peer-checked:border-medical-600 peer-checked:bg-medical-50/70 transition-all text-center">
+                    <i data-lucide="home" class="w-5 h-5 mx-auto mb-1.5 text-emerald-600"></i>
+                    <span class="block text-sm font-bold text-clinical-900">Domiciliaria</span>
+                    <span class="block text-[11px] text-slate-500">Visita en casa</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Paso 2: Servicio y Fecha -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="booking-service" class="block text-sm font-bold text-clinical-900 mb-2 flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-full bg-medical-600 text-white text-xs flex items-center justify-center">2</span>
+                  Tipo de Consulta / Servicio
+                </label>
+                <select id="booking-service" onchange="updateBookingSummary()" required class="w-full px-3.5 py-3 rounded-xl border border-clinical-200 bg-white text-sm font-medium text-clinical-800 focus:outline-none focus:ring-2 focus:ring-medical-500">
+                  <!-- Opciones cargadas por JS -->
+                </select>
+              </div>
+
+              <div>
+                <label for="booking-date" class="block text-sm font-bold text-clinical-900 mb-2">
+                  Fecha Preferida
+                </label>
+                <input type="date" id="booking-date" onchange="renderTimeSlots(); updateBookingSummary();" required class="w-full px-3.5 py-3 rounded-xl border border-clinical-200 bg-white text-sm font-medium text-clinical-800 focus:outline-none focus:ring-2 focus:ring-medical-500" />
+              </div>
+            </div>
+
+            <!-- Paso 3: Franja Horaria Disponible -->
+            <div>
+              <div class="flex items-center justify-between mb-2.5">
+                <label class="text-sm font-bold text-clinical-900 flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-full bg-medical-600 text-white text-xs flex items-center justify-center">3</span>
+                  Horario Disponible
+                </label>
+                <div class="flex items-center gap-3 text-[11px] text-slate-500">
+                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-white border border-clinical-300 inline-block"></span> Libre</span>
+                  <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-200 inline-block"></span> Ocupado</span>
+                </div>
+              </div>
+              <div id="time-slots-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                <!-- Horarios generados por JS -->
+              </div>
+              <input type="hidden" id="selected-time" required />
+            </div>
+
+            <!-- Paso 4: Datos del Paciente -->
+            <div class="pt-2 border-t border-clinical-200">
+              <label class="block text-sm font-bold text-clinical-900 mb-3 flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-medical-600 text-white text-xs flex items-center justify-center">4</span>
+                Datos del Paciente
+              </label>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label for="patient-name" class="block text-xs font-semibold text-clinical-700 mb-1">Nombre completo *</label>
+                  <input type="text" id="patient-name" required placeholder="Ej. María Elena Torres" class="w-full px-3.5 py-2.5 rounded-xl border border-clinical-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-medical-500" />
+                </div>
+
+                <div>
+                  <label for="patient-dni" class="block text-xs font-semibold text-clinical-700 mb-1">DNI / Documento de Identidad *</label>
+                  <input type="text" id="patient-dni" required maxlength="15" placeholder="Ej. 45892310" class="w-full px-3.5 py-2.5 rounded-xl border border-clinical-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-medical-500" />
+                </div>
+
+                <div>
+                  <label for="patient-phone" class="block text-xs font-semibold text-clinical-700 mb-1">Teléfono / WhatsApp *</label>
+                  <input type="tel" id="patient-phone" required placeholder="Ej. 987 654 321" class="w-full px-3.5 py-2.5 rounded-xl border border-clinical-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-medical-500" />
+                </div>
+
+                <div>
+                  <label for="patient-age" class="block text-xs font-semibold text-clinical-700 mb-1">Edad (años) *</label>
+                  <input type="number" id="patient-age" required min="0" max="120" placeholder="Ej. 34" class="w-full px-3.5 py-2.5 rounded-xl border border-clinical-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-medical-500" />
+                </div>
+              </div>
+
+              <!-- Dirección opcional si es domiciliaria -->
+              <div id="domiciliary-address-wrapper" class="hidden mt-4">
+                <label for="patient-address" class="block text-xs font-semibold text-clinical-700 mb-1">Dirección exacta para visita domiciliaria *</label>
+                <input type="text" id="patient-address" placeholder="Calle, número, urbanización y referencia" class="w-full px-3.5 py-2.5 rounded-xl border border-clinical-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-medical-500" />
+              </div>
+
+              <div class="mt-4">
+                <label for="patient-reason" class="block text-xs font-semibold text-clinical-700 mb-1">Motivo breve de consulta o síntomas principales *</label>
+                <textarea id="patient-reason" rows="2" required placeholder="Ej. Control de presión arterial, chequeo general anual o dolor de garganta desde hace 2 días..." class="w-full px-3.5 py-2.5 rounded-xl border border-clinical-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-medical-500"></textarea>
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-4 px-6 rounded-2xl bg-medical-600 hover:bg-medical-700 text-white font-bold text-base shadow-lg shadow-medical-600/25 flex items-center justify-center gap-2 transition-all">
+              <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+              <span>Confirmar Reserva de Cita</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Columna Derecha: Resumen en Tiempo Real o Ticket Confirmado + Agenda Rápida (5 cols) -->
+        <div class="lg:col-span-5 space-y-6">
+          
+          <!-- Ticket de Confirmación (Se muestra al agendar) -->
+          <div id="ticket-confirmation-card" class="hidden bg-white rounded-3xl border-2 border-emerald-500 shadow-xl overflow-hidden">
+            <div class="bg-emerald-600 px-6 py-4 text-white flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="badge-check" class="w-6 h-6"></i>
+                <div>
+                  <h3 class="font-display font-bold text-base">¡Cita Confirmada!</h3>
+                  <p class="text-xs text-emerald-100">Comprobante de reserva generado</p>
+                </div>
+              </div>
+              <span id="ticket-code" class="px-3 py-1 rounded-lg bg-white/20 font-mono text-xs font-bold tracking-wider">CITA-0000</span>
+            </div>
+
+            <div class="p-6 space-y-4 text-sm" id="ticket-details-body">
+              <!-- Rellenado dinámicamente -->
+            </div>
+
+            <div class="px-6 pb-6 flex flex-wrap gap-2.5">
+              <button onclick="copyTicketSummary()" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-clinical-900 hover:bg-clinical-800 text-white text-xs font-semibold transition-colors">
+                <i data-lucide="copy" class="w-4 h-4"></i>
+                Copiar Comprobante
+              </button>
+              <button onclick="downloadTicketTxt()" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-clinical-200 hover:bg-clinical-50 text-clinical-800 text-xs font-semibold transition-colors">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                Descargar TXT
+              </button>
+            </div>
+          </div>
+
+          <!-- Vista Previa de la Reserva Actual -->
+          <div id="live-summary-card" class="bg-white rounded-3xl border border-clinical-200 p-6 shadow-sm">
+            <h3 class="font-display font-bold text-lg text-clinical-900 flex items-center gap-2 pb-4 border-b border-clinical-100">
+              <i data-lucide="clipboard-list" class="w-5 h-5 text-medical-600"></i>
+              Resumen de tu Selección
+            </h3>
+            <div class="py-4 space-y-3 text-sm">
+              <div class="flex justify-between">
+                <span class="text-slate-500">Modalidad:</span>
+                <span id="summary-modality" class="font-semibold text-clinical-900">Presencial</span>
+              </div>
+              <div class="flex justify-between gap-4">
+                <span class="text-slate-500 shrink-0">Servicio:</span>
+                <span id="summary-service" class="font-semibold text-clinical-900 text-right">Consulta Médica General</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-500">Fecha:</span>
+                <span id="summary-date" class="font-semibold text-clinical-900">--</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-500">Horario:</span>
+                <span id="summary-time" class="font-semibold text-medical-700">Selecciona una hora</span>
+              </div>
+              <div class="flex justify-between pt-3 border-t border-clinical-100 text-base">
+                <span class="font-bold text-clinical-800">Tarifa referencial:</span>
+                <span id="summary-price" class="font-extrabold text-medical-700">S/ 70.00</span>
+              </div>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900 flex items-start gap-2.5">
+              <i data-lucide="alert-circle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+              <span>Si presentas signos de alarma graves (dolor intenso en el pecho, dificultad severa para respirar o pérdida de conciencia), acude de inmediato a un servicio de emergencias hospitalarias.</span>
+            </div>
+          </div>
+
+          <!-- Formulario Independiente 2: Consulta de Disponibilidad (GET /api/horarios) -->
+          <div class="bg-slate-900 text-white rounded-3xl border border-slate-800 p-6 shadow-sm">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
+              <h3 class="font-display font-bold text-base flex items-center gap-2">
+                <i data-lucide="clock-4" class="w-4 h-4 text-medical-400"></i>
+                Consulta Rápida de Horarios
+              </h3>
+              <span class="px-2 py-0.5 rounded-md bg-slate-800 text-[10px] font-mono text-medical-300">GET /api/horarios</span>
+            </div>
+            <form id="availability-check-form" onsubmit="handleAvailabilityCheck(event)" class="space-y-3">
+              <div>
+                <label for="check-availability-date" class="block text-xs font-semibold text-slate-300 mb-1.5">Seleccionar fecha a consultar *</label>
+                <div class="flex gap-2">
+                  <input type="date" id="check-availability-date" required class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-800 text-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-medical-500" />
+                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-medical-600 hover:bg-medical-500 text-white text-xs font-bold transition-colors shrink-0">
+                    Consultar
+                  </button>
+                </div>
+              </div>
+              <div id="availability-check-result" class="p-3 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs text-slate-300">
+                Elige una fecha para ver las franjas libres y ocupadas en tiempo real.
+              </div>
+            </form>
+          </div>
+
+          <!-- Formulario Independiente 3: Cancelación Directa por Código (POST /api/citas/<id>/cancelar) -->
+          <div class="bg-rose-50/70 rounded-3xl border-2 border-rose-200 p-6 shadow-sm">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-rose-200/80">
+              <h3 class="font-display font-bold text-base text-rose-950 flex items-center gap-2">
+                <i data-lucide="calendar-x-2" class="w-4 h-4 text-rose-600"></i>
+                Anular / Cancelar Cita
+              </h3>
+              <span class="px-2 py-0.5 rounded-md bg-rose-100 text-[10px] font-mono text-rose-800">POST /cancelar</span>
+            </div>
+            <form id="direct-cancel-form" onsubmit="handleDirectCancelSubmit(event)" class="space-y-3">
+              <div>
+                <label for="direct-cancel-id" class="block text-xs font-semibold text-rose-900 mb-1.5">Código de reserva *</label>
+                <div class="flex gap-2">
+                  <input type="text" id="direct-cancel-id" required placeholder="Ej. CITA-1001" class="flex-1 px-3.5 py-2.5 rounded-xl border border-rose-200 bg-white text-clinical-900 font-mono text-xs uppercase focus:outline-none focus:ring-2 focus:ring-rose-500" />
+                  <button type="submit" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors shrink-0">
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+              <div id="direct-cancel-result" class="text-xs text-rose-800">
+                Ingresa tu código para liberar el horario inmediatamente.
+              </div>
+            </form>
+          </div>
+          <!-- Vista Rápida de Agenda del Consultorio -->
+          <div class="bg-white rounded-3xl border border-clinical-200 p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-display font-bold text-base text-clinical-900 flex items-center gap-2">
+                <i data-lucide="calendar-days" class="w-4 h-4 text-medical-600"></i>
+                Tus Citas Recientes
+              </h3>
+              <button onclick="openAppointmentsModal()" class="text-xs font-bold text-medical-600 hover:text-medical-700">
+                Gestionar todas →
+              </button>
+            </div>
+            <div id="mini-appointments-list" class="space-y-2.5 text-xs">
+              <!-- Cargado por JS -->
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. SOBRE EL MÉDICO / EQUIPO Y CRITERIOS DE DERIVACIÓN -->
+  <section id="equipo" class="py-16 lg:py-20 bg-clinical-50 border-b border-clinical-200/70">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        
+        <!-- Perfil del Médico Principal -->
+        <div class="lg:col-span-7 bg-white rounded-3xl border border-clinical-200 p-6 sm:p-8 shadow-sm">
+          <div class="flex flex-col sm:flex-row gap-6 items-start">
+            <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-br from-medical-100 to-teal-200 border border-medical-300 flex flex-col items-center justify-center text-medical-800 shrink-0 shadow-inner">
+              <i data-lucide="user-round-check" class="w-12 h-12 text-medical-700"></i>
+              <span class="text-[10px] font-bold uppercase tracking-wider mt-1">CMP 084512</span>
+            </div>
+
+            <div class="space-y-3">
+              <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-medical-50 text-medical-700 text-xs font-bold">
+                Médico Cirujano • Atención Primaria
+              </div>
+              <h2 class="font-display text-2xl font-bold text-clinical-900">
+                Dr. Alejandro Mendoza Ríos
+              </h2>
+              <p class="text-xs font-semibold text-slate-500">
+                Colegio Médico del Perú (CMP): 084512 (Referencial) • Diplomado en Salud Familiar y Manejo de Crónicos
+              </p>
+              <p class="text-sm text-clinical-700 leading-relaxed">
+                "Mi objetivo en la consulta de medicina general es escuchar con detenimiento cada síntoma, explicar el diagnóstico en lenguaje claro y acompañar al paciente tanto en la recuperación de cuadros agudos como en la prevención a largo plazo."
+              </p>
+
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
+                <div class="p-3 rounded-xl bg-clinical-50 border border-clinical-100">
+                  <span class="block font-display font-bold text-lg text-medical-700">+10 años</span>
+                  <span class="text-xs text-slate-600">Experiencia clínica</span>
+                </div>
+                <div class="p-3 rounded-xl bg-clinical-50 border border-clinical-100">
+                  <span class="block font-display font-bold text-lg text-medical-700">Integral</span>
+                  <span class="text-xs text-slate-600">Niños, adultos y mayores</span>
+                </div>
+                <div class="p-3 rounded-xl bg-clinical-50 border border-clinical-100 col-span-2 sm:col-span-1">
+                  <span class="block font-display font-bold text-lg text-medical-700">Continuidad</span>
+                  <span class="text-xs text-slate-600">Seguimiento digital</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cuándo derivamos a un especialista -->
+        <div class="lg:col-span-5 bg-gradient-to-br from-clinical-900 to-slate-800 text-white rounded-3xl p-6 sm:p-8 shadow-lg">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-medical-500/20 border border-medical-400/30 flex items-center justify-center text-medical-300">
+              <i data-lucide="git-branch" class="w-5 h-5"></i>
+            </div>
+            <h3 class="font-display font-bold text-lg">Coordinación y Derivación Responsable</h3>
+          </div>
+          <p class="text-sm text-slate-300 leading-relaxed mb-5">
+            La medicina general resuelve más del 80% de los motivos de consulta cotidianos. Cuando tu caso requiere atención subespecializada, emitimos una <strong>hoja de interconsulta detallada</strong> si existe:
+          </p>
+          <ul class="space-y-3 text-sm text-slate-200">
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0 mt-1"></i>
+              <span>Necesidad de procedimientos quirúrgicos o estudios invasivos complejos.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0 mt-1"></i>
+              <span>Enfermedades crónicas descompensadas que requieren ajuste subespecializado.</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0 mt-1"></i>
+              <span>Signos de alarma o evolución atípica tras el manejo inicial.</span>
+            </li>
+          </ul>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. PREGUNTAS FRECUENTES (ACORDEÓN INTERACTIVO) -->
+  <section id="faq" class="py-16 lg:py-20 bg-white">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="text-center mb-12">
+        <span class="text-xs font-bold uppercase tracking-wider text-medical-600">Resolvemos tus dudas</span>
+        <h2 class="font-display text-2xl sm:text-3xl font-bold text-clinical-900 mt-2">
+          Preguntas Frecuentes
+        </h2>
+        <p class="text-slate-600 mt-2 text-sm sm:text-base">
+          Información útil antes de asistir a tu consulta presencial o virtual.
+        </p>
+      </div>
+
+      <div id="faq-accordion" class="space-y-3">
+        <!-- Generado dinámicamente por JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. FOOTER COMPLETO -->
+  <footer class="bg-clinical-900 text-slate-300 pt-14 pb-8 border-t border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 pb-10 border-b border-slate-800">
+        
+        <!-- Marca -->
+        <div class="space-y-3">
+          <div class="flex items-center gap-3 text-white">
+            <div class="w-10 h-10 rounded-xl bg-medical-600 flex items-center justify-center">
+              <i data-lucide="stethoscope" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <span class="font-display font-bold text-base block">Consultorio Integral</span>
+              <span class="text-xs text-medical-400">Medicina General y Atención Primaria</span>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Atención médica centrada en la persona, prevención de enfermedades y seguimiento clínico oportuno.
+          </p>
+        </div>
+
+        <!-- Ubicación y Horarios -->
+        <div class="space-y-2.5 text-xs">
+          <h4 class="font-display font-bold text-white text-sm uppercase tracking-wider mb-3">Ubicación y Horarios</h4>
+          <p class="flex items-start gap-2">
+            <i data-lucide="map-pin" class="w-4 h-4 text-medical-400 shrink-0 mt-0.5"></i>
+            <span>Av. Salud Integral 420, Cons. 204 (Referencial)</span>
+          </p>
+          <p class="flex items-start gap-2">
+            <i data-lucide="clock" class="w-4 h-4 text-medical-400 shrink-0 mt-0.5"></i>
+            <span>Lun – Vie: 8:00 a.m. – 7:00 p.m.<br/>Sábados: 8:30 a.m. – 2:00 p.m.</span>
+          </p>
+        </div>
+
+        <!-- Teléfonos de Contacto vs Urgencias -->
+        <div class="space-y-2.5 text-xs">
+          <h4 class="font-display font-bold text-white text-sm uppercase tracking-wider mb-3">Teléfonos</h4>
+          <p class="flex items-center gap-2">
+            <i data-lucide="phone" class="w-4 h-4 text-medical-400 shrink-0"></i>
+            <span><strong>Citas y Consultas:</strong> (01) 555-0192</span>
+          </p>
+          <p class="flex items-center gap-2">
+            <i data-lucide="message-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span><strong>WhatsApp Admisión:</strong> +51 987 654 321</span>
+          </p>
+          <div class="p-2.5 rounded-xl bg-rose-950/60 border border-rose-800/60 text-rose-200 mt-2">
+            <strong>Emergencias Médicas Graves:</strong> Marca <strong>106 (SAMU)</strong> o acude al hospital más cercano.
+          </div>
+        </div>
+
+        <!-- Enlaces Rápidos -->
+        <div class="space-y-2 text-xs">
+          <h4 class="font-display font-bold text-white text-sm uppercase tracking-wider mb-3">Navegación</h4>
+          <ul class="space-y-2">
+            <li><a href="#inicio" class="hover:text-medical-400 transition-colors">Inicio</a></li>
+            <li><a href="#areas" class="hover:text-medical-400 transition-colors">Áreas de Atención</a></li>
+            <li><a href="#servicios" class="hover:text-medical-400 transition-colors">Servicios y Tarifas</a></li>
+            <li><a href="#agendar" class="hover:text-medical-400 transition-colors">Reservar Cita</a></li>
+            <li><button onclick="openAppointmentsModal()" class="hover:text-medical-400 transition-colors">Panel Mis Citas</button></li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Aviso Educativo -->
+      <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+        <p>© 2026 Consultorio Médico Integral - Atención Primaria.</p>
+        <p class="text-center sm:text-right bg-slate-800/80 px-3.5 py-2 rounded-xl border border-slate-700 text-slate-300">
+          <strong>Aviso Educativo:</strong> Este sitio es un prototipo funcional de proyecto web para un consultorio de atención primaria. Los datos médicos y tarifas son referenciales.
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MODAL: PANEL DE GESTIÓN "MIS CITAS AGENDADAS" -->
+  <div id="appointments-modal" class="fixed inset-0 z-50 hidden overflow-y-auto bg-slate-900/60 backdrop-blur-sm p-4 sm:p-6">
+    <div class="min-h-full flex items-center justify-center">
+      <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-clinical-200 overflow-hidden animate-fadeIn">
+        
+        <!-- Modal Header -->
+        <div class="bg-clinical-900 text-white px-6 py-5 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-medical-600 flex items-center justify-center">
+              <i data-lucide="calendar-check" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="font-display font-bold text-lg">Mis Citas Agendadas</h3>
+              <p class="text-xs text-slate-300">Gestión de reservas guardadas en este navegador</p>
+            </div>
+          </div>
+          <button onclick="closeAppointmentsModal()" class="p-2 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white transition-colors" aria-label="Cerrar">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Modal Filter Bar -->
+        <div class="bg-clinical-50 px-6 py-3.5 border-b border-clinical-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <button onclick="setModalFilter('Todas')" data-mfilter="Todas" class="mfilter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-medical-600 text-white">Todas</button>
+            <button onclick="setModalFilter('Confirmada')" data-mfilter="Confirmada" class="mfilter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-clinical-700 border border-clinical-200">Confirmadas</button>
+            <button onclick="setModalFilter('Cancelada')" data-mfilter="Cancelada" class="mfilter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-clinical-700 border border-clinical-200">Canceladas</button>
+          </div>
+          <span id="modal-appointments-summary" class="text-xs font-semibold text-slate-500">0 citas registradas</span>
+        </div>
+
+        <!-- Modal Body: List of Appointments -->
+        <div id="modal-appointments-list" class="p-6 max-h-[60vh] overflow-y-auto space-y-4">
+          <!-- Generado dinámicamente por JS -->
+        </div>
+
+        <!-- Modal Footer -->
+        <div class="bg-clinical-50 px-6 py-4 border-t border-clinical-200 flex justify-between items-center">
+          <button onclick="closeAppointmentsModal()" class="px-4 py-2 rounded-xl border border-clinical-300 bg-white text-xs font-semibold text-clinical-700 hover:bg-clinical-100">
+            Cerrar ventana
+          </button>
+          <a href="#agendar" onclick="closeAppointmentsModal()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-medical-600 hover:bg-medical-700 text-white text-xs font-semibold">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            Nueva Cita
+          </a>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- JAVASCRIPT LOGIC -->
+  <script>
+    // ==========================================
+    // 1. DATOS DE REFERENCIA DEL CONSULTORIO
+    // ==========================================
+
+    // Estos datos los entrega Python (datos.py) a través de Flask
+    const AREAS_DATA = [{"id": "ambulatoria", "title": "Consulta Ambulatoria", "icon": "stethoscope", "badge": "Primer Contacto", "subtitle": "Evaluación médica general para síntomas agudos y molestias cotidianas", "description": "Atención integral en consultorio para diagnosticar e iniciar tratamiento oportuno ante infecciones respiratorias, molestias digestivas, dolor muscular, alergias, infecciones urinarias o cuadros febriles.", "highlights": ["Exploración física completa y elaboración de historia clínica digital.", "Prescripción racional de medicamentos e indicaciones claras por escrito.", "Solicitud e interpretación de análisis de laboratorio e imágenes."], "recommendedServiceId": "srv-general"}, {"id": "preventiva", "title": "Medicina Preventiva y Chequeos", "icon": "shield-check", "badge": "Prevención", "subtitle": "Detección temprana de factores de riesgo y promoción de hábitos saludables", "description": "Evaluación periódica diseñada para personas aparentemente sanas que desean conocer su estado general de salud, prevenir enfermedades cardiovasculares o metabólicas y actualizar su esquema de vacunación.", "highlights": ["Control de presión arterial, índice de masa corporal (IMC) y perfil metabólico.", "Tamizaje preventivo según edad, sexo y antecedentes familiares.", "Orientación personalizada en nutrición, actividad física y descanso."], "recommendedServiceId": "srv-chequeo"}, {"id": "cronicos", "title": "Control de Enfermedades Crónicas", "icon": "activity", "badge": "Seguimiento Continuo", "subtitle": "Manejo estable y monitoreo periódico de hipertensión, diabetes y dislipidemias", "description": "Acompañamiento médico estructurado para mantener controladas las condiciones crónicas frecuentes, evitando descompensaciones y reduciendo el riesgo de complicaciones a largo plazo.", "highlights": ["Ajuste y supervisión de tratamiento farmacológico continuo.", "Control de glucosa, hemoglobina glicosilada, presión arterial y colesterol.", "Plan de metas trimestrales y coordinación con especialistas si es necesario."], "recommendedServiceId": "srv-cronicos"}, {"id": "domiciliaria", "title": "Atención Domiciliaria", "icon": "home", "badge": "En tu Hogar", "subtitle": "Visita médica programada para pacientes con movilidad reducida o adultos mayores", "description": "Llevamos la evaluación de atención primaria directamente a tu domicilio para brindar comodidad, seguridad y tranquilidad a pacientes que tienen dificultad para trasladarse al consultorio.", "highlights": ["Evaluación clínica integral y control de signos vitales en casa.", "Revisión de botiquín y conciliación de medicamentos en adultos mayores.", "Emisión de recetas médicas y órdenes de laboratorio a domicilio."], "recommendedServiceId": "srv-domicilio"}, {"id": "teleconsulta", "title": "Teleconsulta Médica", "icon": "video", "badge": "Modalidad Virtual", "subtitle": "Orientación médica por videollamada y lectura de resultados sin desplazamientos", "description": "Ideal para seguimiento de tratamientos iniciados, lectura e interpretación de exámenes de laboratorio, renovación de recetas de control o primera orientación ante síntomas leves.", "highlights": ["Videollamada segura desde tu celular o computadora.", "Envío inmediato de receta digital e indicaciones en formato PDF/texto.", "Filtro clínico oportuno para definir si requieres evaluación presencial."], "recommendedServiceId": "srv-teleconsulta"}];
+    const SERVICES_DATA = [{"id": "srv-general", "name": "Consulta Médica General", "category": "Consulta", "duration": "30 min", "pricePEN": 70, "modalityHint": "Presencial", "description": "Evaluación clínica integral, diagnóstico, plan de tratamiento y receta médica."}, {"id": "srv-chequeo", "name": "Chequeo Médico Preventivo Anual", "category": "Preventivo", "duration": "40 min", "pricePEN": 110, "modalityHint": "Presencial", "description": "Examen físico completo, evaluación de riesgo cardiovascular y orden de análisis preventivos."}, {"id": "srv-cronicos", "name": "Control de Hipertensión / Diabetes", "category": "Crónicos", "duration": "35 min", "pricePEN": 80, "modalityHint": "Presencial", "description": "Seguimiento periódico, monitoreo de metas clínicas y ajuste de medicación crónica."}, {"id": "srv-teleconsulta", "name": "Teleconsulta y Lectura de Exámenes", "category": "Especiales", "duration": "25 min", "pricePEN": 50, "modalityHint": "Teleconsulta", "description": "Orientación médica virtual, revisión de análisis de laboratorio y seguimiento."}, {"id": "srv-domicilio", "name": "Visita Médica Domiciliaria", "category": "Especiales", "duration": "45 min", "pricePEN": 140, "modalityHint": "Domiciliaria", "description": "Atención médica en el hogar para adultos mayores o pacientes con movilidad limitada."}, {"id": "srv-certificado", "name": "Certificado de Buena Salud / Aptitud", "category": "Preventivo", "duration": "25 min", "pricePEN": 65, "modalityHint": "Presencial", "description": "Evaluación clínica y emisión de certificado médico oficial para estudios, deporte o trámites."}];
+    const FAQ_DATA = [{"question": "¿Qué debo llevar a mi primera consulta de medicina general?", "answer": "Te recomendamos traer tu documento de identidad (DNI), la lista de medicamentos que tomas actualmente (o fotos de las cajas) y resultados previos de análisis de laboratorio o informes médicos de los últimos 6 meses si los tuvieras."}, {"question": "¿Cuánto tiempo dura cada consulta médica?", "answer": "Nuestras consultas programadas tienen una duración estimada de 25 a 40 minutos. Esto nos permite escucharte sin prisa, realizar un examen físico completo y explicarte con claridad cada indicación."}, {"question": "¿Emiten recetas médicas, órdenes de laboratorio y certificados?", "answer": "Sí. Al finalizar tu atención presencial o teleconsulta recibirás tu receta médica detallada, órdenes para exámenes auxiliares (en caso sean necesarios) y certificado de descanso médico o buena salud según criterio clínico."}, {"question": "¿Qué casos se atienden por Teleconsulta y cuáles requieren ir presencialmente?", "answer": "La teleconsulta es excelente para lectura de resultados de laboratorio, seguimiento de enfermedades crónicas estables y síntomas leves. Si presentas fiebre persistente, dolor abdominal agudo o dificultad respiratoria, siempre recomendaremos evaluación presencial."}, {"question": "¿Cuáles son las modalidades de pago disponibles?", "answer": "Aceptamos efectivo, transferencias bancarias, billeteras digitales (Yape / Plin) y tarjetas de débito o crédito directamente en el consultorio o previo a la teleconsulta."}];
+    const TIME_SLOTS = ["08:30", "09:15", "10:00", "10:45", "11:30", "12:15", "15:00", "15:45", "16:30", "17:15", "18:00"];
+    const CURRENCY_CONFIG = {"PEN": {"symbol": "S/", "rate": 1}, "USD": {"symbol": "$", "rate": 0.27}, "MXN": {"symbol": "MX$", "rate": 5.2}};
+
+    // ==========================================
+    // 2. ESTADO DE LA APLICACIÓN
+    // ==========================================
+    let currentCurrency = 'PEN';
+    let currentServiceCategory = 'Todos';
+    let activeAreaId = AREAS_DATA[0].id;
+    let modalFilter = 'Todas';
+    let lastConfirmedAppointment = null;
+
+    // Las citas se guardan en el servidor (Python). Aquí solo hay una copia para dibujar la pantalla.
+    let appointmentsCache = [];
+
+    function getAppointments() {
+      return appointmentsCache;
+    }
+
+    async function refreshAppointments() {
+      try {
+        const res = await fetch('/api/citas');
+        appointmentsCache = await res.json();
+      } catch (e) {
+        showToast('No se pudo conectar con el servidor.', 'error');
+      }
+      updateAppointmentsBadges();
+      renderMiniAppointments();
+      renderTimeSlots();
+    }
+
+    function esc(v) {
+      return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function getTodayISO() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset();
+      const local = new Date(now.getTime() - offset * 60 * 1000);
+      return local.toISOString().split('T')[0];
+    }
+
+    function formatPrice(penAmount) {
+      const cfg = CURRENCY_CONFIG[currentCurrency];
+      const converted = (penAmount * cfg.rate).toFixed(2);
+      return `${cfg.symbol} ${converted}`;
+    }
+
+    // ==========================================
+    // 3. RENDERIZADO DE SECCIONES INTERACTIVAS
+    // ==========================================
+
+    // --- Áreas de Atención (Tabs) ---
+    function renderAreasSection() {
+      const tabsContainer = document.getElementById('areas-tabs');
+      const detailContainer = document.getElementById('area-detail-card');
+
+      tabsContainer.innerHTML = AREAS_DATA.map(area => {
+        const isActive = area.id === activeAreaId;
+        return `
+          <button 
+            onclick="selectAreaTab('${area.id}')"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition-all ${
+              isActive 
+                ? 'bg-medical-600 text-white shadow-md shadow-medical-600/20' 
+                : 'bg-clinical-100 text-clinical-700 hover:bg-clinical-200'
+            }">
+            <i data-lucide="${area.icon}" class="w-4 h-4"></i>
+            <span>${area.title}</span>
+          </button>
+        `;
+      }).join('');
+
+      const activeArea = AREAS_DATA.find(a => a.id === activeAreaId) || AREAS_DATA[0];
+      detailContainer.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div class="lg:col-span-7 space-y-4">
+            <span class="inline-block px-3 py-1 rounded-full bg-medical-100 text-medical-800 text-xs font-bold">
+              ${activeArea.badge}
+            </span>
+            <h3 class="font-display text-2xl font-bold text-clinical-900">${activeArea.title}</h3>
+            <p class="text-sm font-semibold text-medical-700">${activeArea.subtitle}</p>
+            <p class="text-sm sm:text-base text-clinical-700 leading-relaxed">${activeArea.description}</p>
+            <div class="pt-2">
+              <button onclick="selectServiceForBooking('${activeArea.recommendedServiceId}')" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-medical-600 hover:bg-medical-700 text-white text-sm font-semibold shadow-sm transition-all">
+                <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                <span>Agendar ${activeArea.title}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 bg-white rounded-2xl border border-clinical-200 p-6 space-y-3.5">
+            <h4 class="font-display font-bold text-sm text-clinical-900 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="list-checks" class="w-4 h-4 text-medical-600"></i>
+              ¿Qué incluye esta atención?
+            </h4>
+            <ul class="space-y-3">
+              ${activeArea.highlights.map(item => `
+                <li class="flex items-start gap-2.5 text-sm text-clinical-700">
+                  <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0 mt-1"></i>
+                  <span>${item}</span>
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        </div>
+      `;
+
+      lucide.createIcons();
+    }
+
+    function selectAreaTab(id) {
+      activeAreaId = id;
+      renderAreasSection();
+    }
+
+    // --- Catálogo de Servicios ---
+    function renderServicesGrid() {
+      const grid = document.getElementById('services-grid');
+      const searchVal = document.getElementById('service-search').value.toLowerCase().trim();
+
+      const filtered = SERVICES_DATA.filter(srv => {
+        const matchesCat = currentServiceCategory === 'Todos' || srv.category === currentServiceCategory;
+        const matchesSearch = srv.name.toLowerCase().includes(searchVal) || 
+                              srv.description.toLowerCase().includes(searchVal) ||
+                              srv.category.toLowerCase().includes(searchVal);
+        return matchesCat && matchesSearch;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-2xl border border-clinical-200 p-10 text-center">
+            <i data-lucide="search-x" class="w-10 h-10 text-slate-400 mx-auto mb-2"></i>
+            <p class="font-bold text-clinical-900">No encontramos servicios con ese término</p>
+            <p class="text-xs text-slate-500 mt-1">Intenta buscar con otra palabra clave o selecciona "Todos".</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      grid.innerHTML = filtered.map(srv => `
+        <div class="bg-white rounded-2xl border border-clinical-200 p-6 flex flex-col justify-between shadow-sm hover:shadow-md hover:border-medical-300 transition-all">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <span class="px-2.5 py-1 rounded-lg bg-medical-50 text-medical-700 text-xs font-bold">${srv.category}</span>
+              <span class="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                <i data-lucide="clock" class="w-3.5 h-3.5 text-medical-600"></i>
+                ${srv.duration}
+              </span>
+            </div>
+            <h3 class="font-display font-bold text-lg text-clinical-900 mb-2">${srv.name}</h3>
+            <p class="text-sm text-slate-600 leading-relaxed mb-5">${srv.description}</p>
+          </div>
+
+          <div class="pt-4 border-t border-clinical-100 flex items-center justify-between gap-3">
+            <div>
+              <span class="block text-[11px] text-slate-400 uppercase font-semibold">Tarifa ref.</span>
+              <span class="font-display font-extrabold text-lg text-clinical-900">${formatPrice(srv.pricePEN)}</span>
+            </div>
+            <button onclick="selectServiceForBooking('${srv.id}')" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-medical-50 hover:bg-medical-600 text-medical-700 hover:text-white font-semibold text-xs transition-all">
+              <span>Seleccionar para cita</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    function setServiceCategory(cat) {
+      currentServiceCategory = cat;
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        if (btn.dataset.cat === cat) {
+          btn.className = 'cat-btn active px-3.5 py-2 rounded-xl text-xs font-semibold bg-medical-600 text-white transition-all';
+        } else {
+          btn.className = 'cat-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-clinical-100 text-clinical-700 hover:bg-clinical-200 transition-all';
+        }
+      });
+      renderServicesGrid();
+    }
+
+    function filterServices() {
+      renderServicesGrid();
+    }
+
+    function handleCurrencyChange(val) {
+      currentCurrency = val;
+      renderServicesGrid();
+      populateBookingServicesSelect();
+      updateBookingSummary();
+    }
+
+    // --- Acordeón FAQ ---
+    function renderFAQ() {
+      const container = document.getElementById('faq-accordion');
+      container.innerHTML = FAQ_DATA.map((item, idx) => `
+        <div class="border border-clinical-200 rounded-2xl overflow-hidden bg-clinical-50/50">
+          <button onclick="toggleFaq(${idx})" class="w-full px-6 py-4 text-left flex items-center justify-between gap-4 font-display font-bold text-sm sm:text-base text-clinical-900 hover:bg-clinical-100/60 transition-colors">
+            <span>${item.question}</span>
+            <i data-lucide="chevron-down" id="faq-icon-${idx}" class="w-5 h-5 text-medical-600 shrink-0 transition-transform duration-200"></i>
+          </button>
+          <div id="faq-body-${idx}" class="hidden px-6 pb-5 text-sm text-clinical-700 leading-relaxed border-t border-clinical-100 pt-3 bg-white">
+            ${item.answer}
+          </div>
+        </div>
+      `).join('');
+      lucide.createIcons();
+    }
+
+    function toggleFaq(idx) {
+      const body = document.getElementById(`faq-body-${idx}`);
+      const icon = document.getElementById(`faq-icon-${idx}`);
+      const isHidden = body.classList.contains('hidden');
+      if (isHidden) {
+        body.classList.remove('hidden');
+        icon.classList.add('rotate-180');
+      } else {
+        body.classList.add('hidden');
+        icon.classList.remove('rotate-180');
+      }
+    }
+
+    // ==========================================
+    // 4. SISTEMA DE RESERVA Y GESTIÓN DE CITAS
+    // ==========================================
+
+    function populateBookingServicesSelect() {
+      const select = document.getElementById('booking-service');
+      const previousVal = select.value;
+      select.innerHTML = SERVICES_DATA.map(srv => `
+        <option value="${srv.id}">${srv.name} (${formatPrice(srv.pricePEN)})</option>
+      `).join('');
+      if (previousVal) select.value = previousVal;
+    }
+
+    function selectServiceForBooking(serviceId) {
+      const srv = SERVICES_DATA.find(s => s.id === serviceId);
+      if (!srv) return;
+
+      document.getElementById('booking-service').value = srv.id;
+
+      // Ajustar modalidad sugerida
+      const radios = document.querySelectorAll('input[name="modality"]');
+      radios.forEach(r => {
+        if (r.value === srv.modalityHint) r.checked = true;
+      });
+      handleModalityChange();
+      updateBookingSummary();
+
+      // Desplazar suavemente al formulario
+      document.getElementById('agendar').scrollIntoView({ behavior: 'smooth' });
+      showToast(`Servicio seleccionado: ${srv.name}`, 'info');
+    }
+
+    function handleModalityChange() {
+      const selectedModality = document.querySelector('input[name="modality"]:checked').value;
+      const addressWrapper = document.getElementById('domiciliary-address-wrapper');
+      const addressInput = document.getElementById('patient-address');
+
+      if (selectedModality === 'Domiciliaria') {
+        addressWrapper.classList.remove('hidden');
+        addressInput.required = true;
+      } else {
+        addressWrapper.classList.add('hidden');
+        addressInput.required = false;
+      }
+      updateBookingSummary();
+    }
+
+    function renderTimeSlots() {
+      const dateInput = document.getElementById('booking-date').value;
+      const grid = document.getElementById('time-slots-grid');
+      const hiddenTimeInput = document.getElementById('selected-time');
+      const appointments = getAppointments();
+
+      // Obtener horas ocupadas (citas Confirmadas en esa fecha)
+      const bookedTimes = appointments
+        .filter(a => a.date === dateInput && a.status === 'Confirmada')
+        .map(a => a.time);
+
+      // Si la hora seleccionada previamente ahora está ocupada, limpiar
+      if (bookedTimes.includes(hiddenTimeInput.value)) {
+        hiddenTimeInput.value = '';
+      }
+
+      grid.innerHTML = TIME_SLOTS.map(slot => {
+        const isBooked = bookedTimes.includes(slot);
+        const isSelected = hiddenTimeInput.value === slot;
+
+        if (isBooked) {
+          return `
+            <button type="button" disabled class="py-2.5 px-2 rounded-xl bg-slate-200/80 text-slate-400 text-xs font-semibold cursor-not-allowed line-through" title="Horario ocupado">
+              ${slot}
+            </button>
+          `;
+        }
+
+        return `
+          <button type="button" onclick="selectTimeSlot('${slot}')" class="py-2.5 px-2 rounded-xl border text-xs font-bold transition-all ${
+            isSelected 
+              ? 'bg-medical-600 border-medical-600 text-white shadow-sm' 
+              : 'bg-white border-clinical-200 text-clinical-800 hover:border-medical-500 hover:bg-medical-50'
+          }">
+            ${slot}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectTimeSlot(slot) {
+      document.getElementById('selected-time').value = slot;
+      renderTimeSlots();
+      updateBookingSummary();
+    }
+
+    function updateBookingSummary() {
+      const modality = document.querySelector('input[name="modality"]:checked')?.value || 'Presencial';
+      const serviceId = document.getElementById('booking-service').value;
+      const srv = SERVICES_DATA.find(s => s.id === serviceId) || SERVICES_DATA[0];
+      const dateVal = document.getElementById('booking-date').value;
+      const timeVal = document.getElementById('selected-time').value;
+
+      document.getElementById('summary-modality').textContent = modality;
+      document.getElementById('summary-service').textContent = srv.name;
+      document.getElementById('summary-date').textContent = dateVal || 'Sin fecha';
+      document.getElementById('summary-time').textContent = timeVal ? `${timeVal} hrs` : 'Selecciona una hora';
+      document.getElementById('summary-price').textContent = formatPrice(srv.pricePEN);
+    }
+
+    async function handleBookingSubmit(e) {
+      e.preventDefault();
+
+      const timeVal = document.getElementById('selected-time').value;
+      if (!timeVal) {
+        showToast('Por favor selecciona una franja horaria disponible.', 'error');
+        return;
+      }
+
+      const modality = document.querySelector('input[name="modality"]:checked').value;
+      const payload = {
+        modality,
+        serviceId: document.getElementById('booking-service').value,
+        date: document.getElementById('booking-date').value,
+        time: timeVal,
+        currency: currentCurrency,
+        patientName: document.getElementById('patient-name').value.trim(),
+        patientDni: document.getElementById('patient-dni').value.trim(),
+        patientPhone: document.getElementById('patient-phone').value.trim(),
+        patientAge: document.getElementById('patient-age').value.trim(),
+        patientAddress: document.getElementById('patient-address').value.trim(),
+        reason: document.getElementById('patient-reason').value.trim()
+      };
+
+      // Python (Flask) valida los datos, revisa choques de horario y guarda la cita
+      let newAppointment;
+      try {
+        const res = await fetch('/api/citas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || 'No se pudo agendar la cita.', 'error');
+          await refreshAppointments();
+          return;
+        }
+        newAppointment = data;
+      } catch (err) {
+        showToast('No se pudo conectar con el servidor.', 'error');
+        return;
+      }
+
+      lastConfirmedAppointment = newAppointment;
+      await refreshAppointments();
+      renderConfirmationTicket(newAppointment);
+
+      document.getElementById('selected-time').value = '';
+      document.getElementById('patient-name').value = '';
+      document.getElementById('patient-dni').value = '';
+      document.getElementById('patient-phone').value = '';
+      document.getElementById('patient-age').value = '';
+      document.getElementById('patient-address').value = '';
+      document.getElementById('patient-reason').value = '';
+
+      renderTimeSlots();
+      updateBookingSummary();
+      showToast(`¡Cita ${newAppointment.id} agendada con éxito!`, 'success');
+    }
+
+    function renderConfirmationTicket(appt) {
+      const card = document.getElementById('ticket-confirmation-card');
+      const codeEl = document.getElementById('ticket-code');
+      const bodyEl = document.getElementById('ticket-details-body');
+
+      codeEl.textContent = appt.id;
+      bodyEl.innerHTML = `
+        <div class="grid grid-cols-2 gap-3 pb-3 border-b border-clinical-100">
+          <div>
+            <span class="block text-xs text-slate-400">Paciente</span>
+            <span class="font-bold text-clinical-900">${esc(appt.patientName)}</span>
+          </div>
+          <div>
+            <span class="block text-xs text-slate-400">Documento</span>
+            <span class="font-semibold text-clinical-800">${esc(appt.patientDni)}</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 pb-3 border-b border-clinical-100">
+          <div>
+            <span class="block text-xs text-slate-400">Fecha y Hora</span>
+            <span class="font-bold text-medical-700">${esc(appt.date)} • ${esc(appt.time)} hrs</span>
+          </div>
+          <div>
+            <span class="block text-xs text-slate-400">Modalidad</span>
+            <span class="font-semibold text-clinical-900">${esc(appt.modality)}</span>
+          </div>
+        </div>
+        <div>
+          <span class="block text-xs text-slate-400">Servicio</span>
+          <span class="font-semibold text-clinical-900">${esc(appt.serviceName)} (${esc(appt.priceFormatted)})</span>
+        </div>
+        ${appt.patientAddress ? `
+          <div>
+            <span class="block text-xs text-slate-400">Dirección de visita</span>
+            <span class="text-clinical-700">${esc(appt.patientAddress)}</span>
+          </div>
+        ` : ''}
+      `;
+
+      card.classList.remove('hidden');
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      lucide.createIcons();
+    }
+
+    function getTicketPlainText(appt) {
+      return [
+        '=========================================',
+        'CONSULTORIO MÉDICO INTEGRAL - ATENCIÓN PRIMARIA',
+        'COMPROBANTE DE RESERVA DE CITA',
+        '=========================================',
+        `Código de Cita: ${appt.id}`,
+        `Estado: ${appt.status}`,
+        `Paciente: ${appt.patientName} (DNI: ${appt.patientDni}, ${appt.patientAge} años)`,
+        `Teléfono: ${appt.patientPhone}`,
+        `Servicio: ${appt.serviceName}`,
+        `Modalidad: ${appt.modality}`,
+        `Fecha y Hora: ${appt.date} a las ${appt.time} hrs`,
+        `Tarifa Referencial: ${appt.priceFormatted}`,
+        appt.patientAddress ? `Dirección Domiciliaria: ${appt.patientAddress}` : '',
+        `Motivo: ${appt.reason}`,
+        '=========================================',
+        'Por favor presentarse 10 minutos antes.'
+      ].filter(Boolean).join('\n');
+    }
+
+    function copyTicketSummary() {
+      if (!lastConfirmedAppointment) return;
+      const text = getTicketPlainText(lastConfirmedAppointment);
+      const tempTextarea = document.createElement('textarea');
+      tempTextarea.value = text;
+      document.body.appendChild(tempTextarea);
+      tempTextarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempTextarea);
+      showToast('Comprobante copiado al portapapeles.', 'success');
+    }
+
+    function downloadTicketTxt() {
+      if (!lastConfirmedAppointment) return;
+      const text = getTicketPlainText(lastConfirmedAppointment);
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${lastConfirmedAppointment.id}_Comprobante.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Descargando comprobante...', 'info');
+    }
+
+    // ==========================================
+    // 5. PANEL "MIS CITAS AGENDADAS" (MODAL Y MINI VISTA)
+    // ==========================================
+
+    function updateAppointmentsBadges() {
+      const confirmedCount = getAppointments().filter(a => a.status === 'Confirmada').length;
+      const navBadge = document.getElementById('nav-badge-count');
+      const mobileBadge = document.getElementById('mobile-badge-count');
+      if (navBadge) navBadge.textContent = confirmedCount;
+      if (mobileBadge) mobileBadge.textContent = confirmedCount;
+    }
+
+    function renderMiniAppointments() {
+      const container = document.getElementById('mini-appointments-list');
+      const list = getAppointments().slice(0, 3);
+
+      if (list.length === 0) {
+        container.innerHTML = `<p class="text-slate-500 py-2">Aún no tienes citas registradas.</p>`;
+        return;
+      }
+
+      container.innerHTML = list.map(appt => `
+        <div class="p-3 rounded-xl bg-clinical-50 border border-clinical-200/80 flex items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-clinical-900">${esc(appt.patientName)}</p>
+            <p class="text-slate-500">${esc(appt.date)} • ${esc(appt.time)} (${esc(appt.modality)})</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-md font-bold text-[11px] ${
+            appt.status === 'Confirmada' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+          }">
+            ${esc(appt.status)}
+          </span>
+        </div>
+      `).join('');
+    }
+
+    function openAppointmentsModal() {
+      document.getElementById('appointments-modal').classList.remove('hidden');
+      renderModalAppointments();
+    }
+
+    function closeAppointmentsModal() {
+      document.getElementById('appointments-modal').classList.add('hidden');
+    }
+
+    function setModalFilter(filter) {
+      modalFilter = filter;
+      document.querySelectorAll('.mfilter-btn').forEach(btn => {
+        if (btn.dataset.mfilter === filter) {
+          btn.className = 'mfilter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-medical-600 text-white';
+        } else {
+          btn.className = 'mfilter-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-clinical-700 border border-clinical-200';
+        }
+      });
+      renderModalAppointments();
+    }
+
+    function renderModalAppointments() {
+      const container = document.getElementById('modal-appointments-list');
+      const summaryEl = document.getElementById('modal-appointments-summary');
+      const all = getAppointments();
+
+      const filtered = all.filter(a => modalFilter === 'Todas' || a.status === modalFilter);
+      summaryEl.textContent = `${filtered.length} cita(s) mostrada(s)`;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-10">
+            <i data-lucide="calendar-x" class="w-10 h-10 text-slate-400 mx-auto mb-2"></i>
+            <p class="font-bold text-clinical-900">No hay citas en esta categoría</p>
+            <p class="text-xs text-slate-500 mt-1">Puedes agendar una nueva consulta desde el formulario principal.</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      container.innerHTML = filtered.map(appt => `
+        <div class="p-4 sm:p-5 rounded-2xl border ${appt.status === 'Confirmada' ? 'border-clinical-200 bg-white' : 'border-slate-200 bg-slate-50/70'} shadow-sm">
+          <div class="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-clinical-100">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs font-bold text-medical-700 bg-medical-50 px-2 py-0.5 rounded">${esc(appt.id)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                  appt.status === 'Confirmada' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                }">${esc(appt.status)}</span>
+              </div>
+              <h4 class="font-display font-bold text-base text-clinical-900 mt-1.5">${esc(appt.serviceName)}</h4>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="block text-sm font-bold text-clinical-900">${esc(appt.date)} • ${esc(appt.time)} hrs</span>
+              <span class="text-xs text-slate-500">${esc(appt.modality)} • ${esc(appt.priceFormatted)}</span>
+            </div>
+          </div>
+
+          <div class="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-clinical-700">
+            <div>
+              <p><strong>Paciente:</strong> ${esc(appt.patientName)} (DNI: ${esc(appt.patientDni)})</p>
+              <p class="text-slate-500 mt-0.5"><strong>Motivo:</strong> ${esc(appt.reason)}</p>
+            </div>
+
+            ${appt.status === 'Confirmada' ? `
+              <button onclick="cancelAppointment('${esc(appt.id)}')" class="self-start sm:self-center inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white font-semibold transition-colors shrink-0">
+                <i data-lucide="x-circle" class="w-4 h-4"></i>
+                Cancelar Cita
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    async function cancelAppointment(id) {
+      try {
+        const res = await fetch('/api/citas/' + encodeURIComponent(id) + '/cancelar', { method: 'POST' });
+        if (!res.ok) {
+          const data = await res.json();
+          showToast(data.error || 'No se pudo cancelar la cita.', 'error');
+          return;
+        }
+      } catch (err) {
+        showToast('No se pudo conectar con el servidor.', 'error');
+        return;
+      }
+      await refreshAppointments();
+      renderModalAppointments();
+      showToast(`Cita ${id} cancelada. El horario ha quedado libre nuevamente.`, 'info');
+    }
+
+    // ==========================================
+    // 5B. FORMULARIOS INDEPENDIENTES (DISPONIBILIDAD Y CANCELACIÓN)
+    // ==========================================
+    async function handleAvailabilityCheck(e) {
+      e.preventDefault();
+      const fecha = document.getElementById('check-availability-date').value;
+      const resultBox = document.getElementById('availability-check-result');
+      if (!fecha) return;
+
+      try {
+        const res = await fetch('/api/horarios?fecha=' + encodeURIComponent(fecha));
+        const data = await res.json();
+        const ocupadas = data.ocupadas || [];
+        const libres = TIME_SLOTS.filter(h => !ocupadas.includes(h));
+
+        resultBox.innerHTML = `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-bold text-white">Fecha: ${esc(fecha)}</span>
+              <span class="text-emerald-400 font-semibold">${libres.length} libres / ${ocupadas.length} ocupadas</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              ${TIME_SLOTS.map(slot => {
+                const busy = ocupadas.includes(slot);
+                return `<span class="px-2 py-0.5 rounded text-[11px] font-mono ${
+                  busy
+                    ? 'bg-rose-950/90 text-rose-300 line-through border border-rose-800/60'
+                    : 'bg-emerald-950/90 text-emerald-300 border border-emerald-700/60'
+                }">${esc(slot)}</span>`;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        resultBox.textContent = 'Error al consultar disponibilidad con el servidor.';
+      }
+    }
+
+    async function handleDirectCancelSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('direct-cancel-id');
+      const resultBox = document.getElementById('direct-cancel-result');
+      const id = input.value.trim().toUpperCase();
+      if (!id) return;
+
+      try {
+        const res = await fetch('/api/citas/' + encodeURIComponent(id) + '/cancelar', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) {
+          resultBox.innerHTML = `<span class="font-semibold text-rose-700">${esc(data.error || 'No se pudo cancelar la cita.')}</span>`;
+          showToast(data.error || 'No se pudo cancelar la cita.', 'error');
+          return;
+        }
+        input.value = '';
+        resultBox.innerHTML = `<span class="font-semibold text-emerald-700">Cita ${esc(data.id)} cancelada correctamente. Horario liberado.</span>`;
+        await refreshAppointments();
+        showToast(`Cita ${data.id} cancelada. El horario quedó libre.`, 'info');
+      } catch (err) {
+        resultBox.textContent = 'No se pudo conectar con el servidor.';
+        showToast('No se pudo conectar con el servidor.', 'error');
+      }
+    }
+    // ==========================================
+    // 6. UTILIDADES UI (MENÚ MÓVIL Y TOASTS)
+    // ==========================================
+    function toggleMobileMenu() {
+      const menu = document.getElementById('mobile-menu');
+      menu.classList.toggle('hidden');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+
+      const styles = {
+        success: 'bg-emerald-800 text-white border-emerald-600',
+        error: 'bg-rose-800 text-white border-rose-600',
+        info: 'bg-clinical-900 text-white border-slate-700'
+      };
+
+      const icons = {
+        success: 'check-circle-2',
+        error: 'alert-triangle',
+        info: 'info'
+      };
+
+      toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3.5 rounded-2xl border shadow-xl text-xs sm:text-sm font-medium transition-all ${styles[type] || styles.info}`;
+      toast.innerHTML = `
+        <i data-lucide="${icons[type] || 'info'}" class="w-5 h-5 shrink-0"></i>
+        <span>${message}</span>
+      `;
+
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
+    }
+
+    // ==========================================
+    // 7. INICIALIZACIÓN AL CARGAR LA PÁGINA
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      // Configurar fecha mínima y por defecto en hoy
+      const dateInput = document.getElementById('booking-date');
+      const today = getTodayISO();
+      dateInput.min = today;
+      dateInput.value = today;
+      const checkDateInput = document.getElementById('check-availability-date');
+      if (checkDateInput) {
+        checkDateInput.min = today;
+        checkDateInput.value = today;
+      }
+
+      renderAreasSection();
+      renderServicesGrid();
+      renderFAQ();
+      populateBookingServicesSelect();
+      await refreshAppointments();
+      renderTimeSlots();
+      updateBookingSummary();
+      updateAppointmentsBadges();
+      renderMiniAppointments();
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
